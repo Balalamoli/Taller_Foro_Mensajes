@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Foro de Mensajes</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul>
+      <li><strong>💬 Foro de Mensajes</strong></li>
+    </ul>
+    <ul>
+      <li><span id="user-email"></span></li>
+      <li><a href="nuevo-mensaje.html" role="button">➕ Nuevo Mensaje</a></li>
+      <li><a href="#" id="btn-logout">Cerrar Sesión</a></li>
+    </ul>
+  </nav>
+
+  <main class="container">
+    <article>
+      <header>
+        <h2>Mensajes del Foro</h2>
+        <button onclick="cargarMensajes()" class="secondary">🔄 Actualizar</button>
+      </header>
+      
+      <div id="mensajes-lista"></div>
+      
+      <div id="loading" style="text-align: center; display: none;">
+        <p aria-busy="true">Cargando mensajes...</p>
+      </div>
+    </article>
+
+    <dialog id="modal-editar" style="max-width: 600px;">
+      <article>
+        <header>
+          <h3>✏️ Editar Mensaje</h3>
+        </header>
+        <form id="form-editar">
+          <label for="editar-texto">
+            Mensaje
+            <textarea id="editar-texto" name="texto" rows="6" maxlength="500" required></textarea>
+            <small><span id="editar-char-count">0</span> / 500 caracteres</small>
+          </label>
+          <div style="display: flex; gap: 1rem;">
+            <button type="submit" id="btn-guardar-edicion">💾 Guardar Cambios</button>
+            <button type="button" class="secondary" onclick="cerrarModalEditar()">Cancelar</button>
+          </div>
+        </form>
+      </article>
+    </dialog>
+
+    <div id="alert-container"></div>
+  </main>
+
+  <script>
+    const API_URL = 'http://localhost:3000/api';
+    let currentUser = null;
+    let authToken = null;
+    let mensajeEditandoId = null;
+
+    window.addEventListener('DOMContentLoaded', () => {
+      authToken = localStorage.getItem('authToken');
+      const userEmail = localStorage.getItem('userEmail');
+      const userId = localStorage.getItem('userId');
+
+      if (!authToken || !userEmail) {
+        window.location.href = 'index.html';
+        return;
+      }
+
+      currentUser = { id: parseInt(userId), email: userEmail };
+      document.getElementById('user-email').textContent = userEmail;
+      
+      cargarMensajes();
+      setInterval(cargarMensajes, 15000);
+
+      const editarTextarea = document.getElementById('editar-texto');
+      editarTextarea.addEventListener('input', () => {
+        document.getElementById('editar-char-count').textContent = editarTextarea.value.length;
+      });
+
+      document.getElementById('form-editar').addEventListener('submit', guardarEdicion);
+    });
+
+    document.getElementById('btn-logout').addEventListener('click', (e) => {
+      e.preventDefault();
+      localStorage.clear();
+      window.location.href = 'index.html';
+    });
+
+    function showAlert(message, type = 'success') {
+      const alertContainer = document.getElementById('alert-container');
+      const alert = document.createElement('div');
+      alert.style.padding = "10px";
+      alert.style.marginBottom = "10px";
+      alert.style.borderRadius = "5px";
+      alert.style.backgroundColor = type === 'error' ? '#f44336' : '#4CAF50';
+      alert.style.color = "white";
+      alert.textContent = message;
+      alertContainer.appendChild(alert);
+      setTimeout(() => alert.remove(), 4000);
+    }
+
+    async function cargarMensajes() {
+      const loading = document.getElementById('loading');
+      const mensajesLista = document.getElementById('mensajes-lista');
+      loading.style.display = 'block';
+      
+      try {
+        const response = await fetch(`${API_URL}/mensajes`, {
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        
+        if (!response.ok) throw new Error('Error al cargar');
+        
+        const mensajes = await response.json();
+        mensajesLista.innerHTML = '';
+        
+        if (mensajes.length === 0) {
+          mensajesLista.innerHTML = '<p style="text-align: center;">No hay mensajes.</p>';
+        } else {
+          mensajes.forEach(mensaje => {
+            const div = document.createElement('div');
+            div.className = 'mensaje-item';
+            div.setAttribute('data-mensaje-id', mensaje.id);
+            const esPropio = currentUser && (mensaje.autor === currentUser.email || mensaje.user_id === currentUser.id);
+            
+            div.innerHTML = `
+              <div class="mensaje-header">
+                <strong>${escapeHtml(mensaje.autor)}</strong> - ${new Date(mensaje.created_at).toLocaleString()}
+              </div>
+              <p class="mensaje-texto">${escapeHtml(mensaje.texto)}</p>
+              ${esPropio ? `
+                <button onclick="abrirModalEditar(${mensaje.id})">✏️</button>
+                <button class="secondary" onclick="eliminarMensaje(${mensaje.id})">🗑️</button>
+              ` : ''}
+              <hr>`;
+            mensajesLista.appendChild(div);
+          });
+        }
+      } catch (error) {
+        console.error(error);
+      } finally {
+        loading.style.display = 'none';
+      }
+    }
+
+    function abrirModalEditar(id) {
+      mensajeEditandoId = id;
+      const mensajeDiv = document.querySelector(`[data-mensaje-id="${id}"]`);
+      const textoActual = mensajeDiv.querySelector('.mensaje-texto').textContent;
+      const textarea = document.getElementById('editar-texto');
+      textarea.value = textoActual;
+      document.getElementById('editar-char-count').textContent = textoActual.length;
+      document.getElementById('modal-editar').showModal();
+    }
+
+    function cerrarModalEditar() {
+      document.getElementById('modal-editar').close();
+      mensajeEditandoId = null;
+    }
+
+    async function guardarEdicion(e) {
+      e.preventDefault();
+      const submitBtn = document.getElementById('btn-guardar-edicion');
+      const nuevoTexto = document.getElementById('editar-texto').value.trim();
+      
+      if (!nuevoTexto) return showAlert('El mensaje está vacío', 'error');
+
+      // UI en estado de carga
+      submitBtn.disabled = true;
+      submitBtn.setAttribute('aria-busy', 'true');
+      submitBtn.textContent = 'Guardando...';
+
+      try {
+        console.log('Editando mensaje ID:', mensajeEditandoId);
+        console.log('Nuevo texto:', nuevoTexto);
+        
+        const response = await fetch(`${API_URL}/mensajes/${mensajeEditandoId}/editar`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`
+          },
+          body: JSON.stringify({ texto: nuevoTexto })
+        });
+
+        console.log('Response status:', response.status);
+        console.log('Response headers:', response.headers.get('content-type'));
+
+        const data = await response.json();
+        console.log('Response data:', data);
+
+        if (response.ok) {
+          showAlert('✅ Mensaje editado');
+          cerrarModalEditar();
+          cargarMensajes();
+        } else {
+          throw new Error(data.error || 'Error del servidor');
+        }
+      } catch (error) {
+        console.error('Error completo:', error);
+        showAlert(error.message || 'Error de conexión', 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.removeAttribute('aria-busy');
+        submitBtn.textContent = '💾 Guardar Cambios';
+      }
+    }
+
+    async function eliminarMensaje(id) {
+      if (!confirm('¿Eliminar mensaje?')) return;
+      try {
+        const response = await fetch(`${API_URL}/mensajes/${id}`, {
+          method: 'DELETE',
+          headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        if (response.ok) {
+          showAlert('Eliminado');
+          cargarMensajes();
+        }
+      } catch (error) {
+        showAlert('Error al eliminar', 'error');
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+  </script>
+</body>
+</html>

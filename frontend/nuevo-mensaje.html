@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nuevo Mensaje - Foro</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul>
+      <li><strong>💬 Foro de Mensajes</strong></li>
+    </ul>
+    <ul>
+      <li><span id="user-email"></span></li>
+      <li><a href="foro.html">← Volver al Foro</a></li>
+      <li><a href="#" id="btn-logout">Cerrar Sesión</a></li>
+    </ul>
+  </nav>
+
+  <main class="container">
+    <div style="max-width: 800px; margin: 2rem auto;">
+      <article>
+        <header>
+          <h2>✍️ Publicar Nuevo Mensaje</h2>
+        </header>
+        
+        <form id="form-mensaje">
+          <label for="mensaje-texto">
+            Tu mensaje
+            <textarea 
+              id="mensaje-texto" 
+              name="texto"
+              placeholder="Escribe tu mensaje aquí..." 
+              rows="6" 
+              maxlength="500" 
+              required
+            ></textarea>
+            <small>
+              <span id="char-count">0</span> / 500 caracteres
+            </small>
+          </label>
+
+          <div style="display: flex; gap: 1rem;">
+            <button type="submit">📤 Publicar Mensaje</button>
+            <button type="button" class="secondary" onclick="window.location.href='foro.html'">
+              Cancelar
+            </button>
+          </div>
+        </form>
+      </article>
+
+      <article>
+        <header>
+          <h3>💡 Consejos</h3>
+        </header>
+        <ul>
+          <li>Sé respetuoso con los demás usuarios</li>
+          <li>Evita compartir información personal</li>
+          <li>Máximo 500 caracteres por mensaje</li>
+          <li>Solo tú podrás eliminar tus mensajes</li>
+        </ul>
+      </article>
+    </div>
+
+    <div id="alert-container"></div>
+  </main>
+
+  <script>
+    const API_URL = 'http://localhost:3000/api';
+    let currentUser = null;
+    let authToken = null;
+
+    // Verificar sesión al cargar
+    window.addEventListener('DOMContentLoaded', () => {
+      authToken = localStorage.getItem('authToken');
+      const userEmail = localStorage.getItem('userEmail');
+      const userId = localStorage.getItem('userId');
+
+      if (!authToken || !userEmail) {
+        window.location.href = 'index.html';
+        return;
+      }
+
+      currentUser = { id: parseInt(userId), email: userEmail };
+      document.getElementById('user-email').textContent = userEmail;
+    });
+
+    // Contador de caracteres
+    const textarea = document.getElementById('mensaje-texto');
+    const charCount = document.getElementById('char-count');
+
+    textarea.addEventListener('input', () => {
+      charCount.textContent = textarea.value.length;
+      
+      if (textarea.value.length >= 450) {
+        charCount.style.color = 'var(--del-color)';
+      } else {
+        charCount.style.color = '';
+      }
+    });
+
+    // Logout
+    document.getElementById('btn-logout').addEventListener('click', (e) => {
+      e.preventDefault();
+      localStorage.removeItem('authToken');
+      localStorage.removeItem('userEmail');
+      localStorage.removeItem('userId');
+      window.location.href = 'index.html';
+    });
+
+    // Mostrar alertas
+    function showAlert(message, type = 'success') {
+      const alertContainer = document.getElementById('alert-container');
+      const alert = document.createElement('div');
+      alert.className = `alert alert-${type}`;
+      alert.textContent = message;
+      alertContainer.appendChild(alert);
+      
+      setTimeout(() => alert.remove(), 4000);
+    }
+
+    // Publicar mensaje
+    document.getElementById('form-mensaje').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const texto = textarea.value.trim();
+      
+      if (!texto) {
+        showAlert('El mensaje no puede estar vacío', 'error');
+        return;
+      }
+
+      if (texto.length > 500) {
+        showAlert('El mensaje no puede superar los 500 caracteres', 'error');
+        return;
+      }
+
+      // Deshabilitar botón mientras se envía
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.setAttribute('aria-busy', 'true');
+      submitBtn.textContent = 'Publicando...';
+      
+      try {
+        const response = await fetch(`${API_URL}/mensajes`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authToken}`
+          },
+          body: JSON.stringify({ texto })
+        });
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+          showAlert('✅ Mensaje publicado correctamente');
+          setTimeout(() => {
+            window.location.href = 'foro.html';
+          }, 1500);
+        } else {
+          showAlert(data.error || 'Error al publicar mensaje', 'error');
+          submitBtn.disabled = false;
+          submitBtn.removeAttribute('aria-busy');
+          submitBtn.textContent = '📤 Publicar Mensaje';
+        }
+      } catch (error) {
+        console.error('Error:', error);
+        showAlert('Error de conexión al servidor', 'error');
+        submitBtn.disabled = false;
+        submitBtn.removeAttribute('aria-busy');
+        submitBtn.textContent = '📤 Publicar Mensaje';
+      }
+    });
+  </script>
+</body>
+</html>

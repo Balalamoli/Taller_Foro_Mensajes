@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Registro - Foro de Mensajes</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="container-fluid">
+    <ul>
+      <li><strong>💬 Foro de Mensajes</strong></li>
+    </ul>
+    <ul>
+      <li><a href="index.html">Volver al Login</a></li>
+    </ul>
+  </nav>
+
+  <main class="container">
+    <div style="max-width: 500px; margin: 2rem auto;">
+      <article>
+        <header>
+          <h2>Crear Cuenta Nueva</h2>
+        </header>
+        
+        <form id="form-registro">
+          <label for="registro-email">
+            Email
+            <input type="email" id="registro-email" placeholder="tu@email.com" required>
+          </label>
+
+          <label for="registro-password">
+            Contraseña
+            <input type="password" id="registro-password" placeholder="Crea una contraseña segura" required>
+          </label>
+
+          <div id="password-requirements" class="password-requirements">
+            <small><strong>La contraseña debe cumplir:</strong></small>
+            <ul>
+              <li id="req-length" class="requirement">✗ Mínimo 8 caracteres</li>
+              <li id="req-uppercase" class="requirement">✗ Al menos una mayúscula (A-Z)</li>
+              <li id="req-lowercase" class="requirement">✗ Al menos una minúscula (a-z)</li>
+              <li id="req-number" class="requirement">✗ Al menos un número (0-9)</li>
+              <li id="req-special" class="requirement">✗ Al menos un carácter especial (!@#$%^&*)</li>
+            </ul>
+          </div>
+
+          <label for="registro-password-confirm">
+            Confirmar Contraseña
+            <input type="password" id="registro-password-confirm" placeholder="Repite tu contraseña" required>
+          </label>
+
+          <button type="submit">Registrarse</button>
+        </form>
+
+        <footer>
+          <small>¿Ya tienes cuenta? <a href="index.html">Inicia sesión aquí</a></small>
+        </footer>
+      </article>
+    </div>
+
+    <div id="alert-container"></div>
+  </main>
+
+  <script src="app-local.js"></script>
+  <script>
+    // Detectar si hay servidor backend disponible
+    const USE_LOCAL_STORAGE = false; // false = usa servidor MySQL, true = usa localStorage
+
+    // Requisitos de contraseña
+    const passwordRequirements = {
+      length: { regex: /.{8,}/, element: 'req-length' },
+      uppercase: { regex: /[A-Z]/, element: 'req-uppercase' },
+      lowercase: { regex: /[a-z]/, element: 'req-lowercase' },
+      number: { regex: /[0-9]/, element: 'req-number' },
+      special: { regex: /[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/, element: 'req-special' }
+    };
+
+    // Mostrar alertas
+    function showAlert(message, type = 'success') {
+      const alertContainer = document.getElementById('alert-container');
+      const alert = document.createElement('div');
+      alert.className = `alert alert-${type}`;
+      alert.textContent = message;
+      alertContainer.appendChild(alert);
+      
+      setTimeout(() => alert.remove(), 4000);
+    }
+
+    // Validar contraseña en tiempo real
+    function validatePassword(password) {
+      let allValid = true;
+      
+      for (const [key, requirement] of Object.entries(passwordRequirements)) {
+        const element = document.getElementById(requirement.element);
+        const isValid = requirement.regex.test(password);
+        
+        if (isValid) {
+          element.classList.add('valid');
+          element.classList.remove('invalid');
+          element.textContent = element.textContent.replace('✗', '✓');
+        } else {
+          element.classList.add('invalid');
+          element.classList.remove('valid');
+          element.textContent = element.textContent.replace('✓', '✗');
+          allValid = false;
+        }
+      }
+      
+      return allValid;
+    }
+
+    // Validación en tiempo real mientras escribe
+    document.getElementById('registro-password').addEventListener('input', (e) => {
+      validatePassword(e.target.value);
+    });
+
+    // Validación de coincidencia de contraseñas
+    document.getElementById('registro-password-confirm').addEventListener('input', (e) => {
+      const password = document.getElementById('registro-password').value;
+      const passwordConfirm = e.target.value;
+      
+      if (passwordConfirm && password !== passwordConfirm) {
+        e.target.setCustomValidity('Las contraseñas no coinciden');
+      } else {
+        e.target.setCustomValidity('');
+      }
+    });
+
+    // Registro
+    document.getElementById('form-registro').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const email = document.getElementById('registro-email').value.trim();
+      const password = document.getElementById('registro-password').value;
+      const passwordConfirm = document.getElementById('registro-password-confirm').value;
+      
+      // Validar que la contraseña cumple todos los requisitos
+      if (!validatePassword(password)) {
+        showAlert('La contraseña no cumple todos los requisitos de seguridad', 'error');
+        return;
+      }
+
+      if (password !== passwordConfirm) {
+        showAlert('Las contraseñas no coinciden', 'error');
+        return;
+      }
+      
+      try {
+        if (USE_LOCAL_STORAGE) {
+          // Usar almacenamiento local
+          const data = await LocalAPI.registro(email, password);
+          showAlert('✅ Registro exitoso. Redirigiendo al login...');
+          setTimeout(() => {
+            window.location.href = 'index.html';
+          }, 2000);
+        } else {
+          // Usar servidor backend
+          const response = await fetch(`http://localhost:3000/api/registro`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password })
+          });
+          
+          const data = await response.json();
+          
+          if (response.ok) {
+            showAlert('✅ Registro exitoso. Redirigiendo al login...');
+            setTimeout(() => {
+              window.location.href = 'index.html';
+            }, 2000);
+          } else {
+            showAlert(data.error || 'Error en el registro', 'error');
+          }
+        }
+      } catch (error) {
+        showAlert(error.error || 'Error en el registro', 'error');
+        console.error('Error:', error);
+      }
+    });
+  </script>
+</body>
+</html>
